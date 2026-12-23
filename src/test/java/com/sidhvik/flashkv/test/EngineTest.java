@@ -82,6 +82,10 @@ public final class EngineTest {
             engine.put("a", value);
             value[0] = 'X';
 
+            assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                    engine.get("a"),
+                    "mutating put input must not change cached value");
+
             List<Entry> scanned = engine.scan("a", "z");
             assertEquals(1, scanned.size(), "scan returns one entry after put");
             assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),

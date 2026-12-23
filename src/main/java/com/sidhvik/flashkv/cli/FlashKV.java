@@ -3,11 +3,9 @@ package com.sidhvik.flashkv.cli;
 import com.sidhvik.flashkv.core.Entry;
 import com.sidhvik.flashkv.engine.LSMEngine;
 
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Scanner;
@@ -62,7 +60,7 @@ public final class FlashKV {
         try {
             dir = Path.of(folder);
             engine = LSMEngine.open(dir);
-        } catch (IOException | InvalidPathException | SecurityException e) {
+        } catch (Exception e) {
             err.println(("Could not open store at " + folder + ": " + e).replaceAll("\\R", " "));
             return 1;
         }

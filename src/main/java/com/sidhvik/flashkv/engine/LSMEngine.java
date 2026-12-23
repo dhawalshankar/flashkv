@@ -96,9 +96,10 @@ public final class LSMEngine implements KVStore {
         if (key == null || value == null) {
             throw new IllegalArgumentException("key and value must be non-null");
         }
-        wal.append(key, value);
-        memtable.put(key, value);
-        cache.put(key, value);
+        byte[] storedValue = copyValue(value);
+        wal.append(key, copyValue(storedValue));
+        memtable.put(key, copyValue(storedValue));
+        cache.put(key, copyValue(storedValue));
         maybeFlush();
     }
 
@@ -122,20 +123,21 @@ public final class LSMEngine implements KVStore {
         }
         byte[] cached = cache.get(key);
         if (cached != null) {
-            return cached;
+            return copyValue(cached);
         }
 
         Entry inMemory = memtable.get(key);
         if (inMemory != null) {
-            return inMemory.value(); // null here means tombstone -> deleted
+            return copyValue(inMemory.value()); // null here means tombstone -> deleted
         }
 
         for (SSTableReader table : sstables) {
             SearchResult result = table.get(key);
             switch (result.kind()) {
                 case FOUND -> {
-                    cache.put(key, result.value());
-                    return result.value();
+                    byte[] value = copyValue(result.value());
+                    cache.put(key, copyValue(value));
+                    return copyValue(value);
                 }
                 case TOMBSTONE -> {
                     return null; // Deleted in a newer table; stop searching.
@@ -167,7 +169,8 @@ public final class LSMEngine implements KVStore {
         List<Entry> results = new ArrayList<>();
         try (MergedIterator merged = new MergedIterator(sources, true)) {
             while (merged.hasNext()) {
-                results.add(merged.next());
+                Entry entry = merged.next();
+                results.add(copyEntry(entry));
             }
         }
         return results;
@@ -375,6 +378,14 @@ public final class LSMEngine implements KVStore {
 
     private Path sstablePath(long sequence) {
         return dir.resolve(String.format("%s%016d%s", SSTABLE_PREFIX, sequence, SSTABLE_SUFFIX));
+    }
+
+    private static byte[] copyValue(byte[] value) {
+        return value == null ? null : value.clone();
+    }
+
+    private static Entry copyEntry(Entry entry) {
+        return new Entry(entry.key(), copyValue(entry.value()));
     }
 
     private void requireOpen() {

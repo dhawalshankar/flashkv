@@ -17,6 +17,10 @@ public final class EngineTest {
 
     public static void run() throws IOException {
         basicPutGetDelete();
+        callerMutatingPutValueDoesNotChangeStore();
+        callerMutatingGetValueDoesNotChangeStore();
+        callerMutatingScanValueDoesNotChangeStore();
+        reopenedTableGetReturnsDefensiveCopy();
         walRecoveryAfterReopen();
         flushedDataSurvivesReopen();
         deleteShadowsOlderSSTable();
@@ -65,6 +69,71 @@ public final class EngineTest {
             engine.delete(key(6));
             assertNull(engine.get(key(6)), "deleted key gone");
             assertNull(engine.get("never-written"), "absent key null");
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void callerMutatingPutValueDoesNotChangeStore() throws IOException {
+        Path dir = tempDir();
+        try (LSMEngine engine = LSMEngine.open(dir)) {
+            byte[] value = "one".getBytes(StandardCharsets.UTF_8);
+            engine.put("a", value);
+            value[0] = 'X';
+
+            assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                    engine.get("a"), "mutating put input must not change stored value");
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void callerMutatingGetValueDoesNotChangeStore() throws IOException {
+        Path dir = tempDir();
+        try (LSMEngine engine = LSMEngine.open(dir)) {
+            engine.put("a", "one".getBytes(StandardCharsets.UTF_8));
+
+            byte[] first = engine.get("a");
+            first[0] = 'Y';
+
+            assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                    engine.get("a"), "mutating get result must not change cached value");
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void callerMutatingScanValueDoesNotChangeStore() throws IOException {
+        Path dir = tempDir();
+        try (LSMEngine engine = LSMEngine.open(dir)) {
+            engine.put("a", "one".getBytes(StandardCharsets.UTF_8));
+
+            List<Entry> firstScan = engine.scan("a", "z");
+            assertEquals(1, firstScan.size(), "scan returns one entry");
+            firstScan.get(0).value()[0] = 'Y';
+
+            assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                    engine.get("a"), "mutating scan result must not change stored value");
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void reopenedTableGetReturnsDefensiveCopy() throws IOException {
+        Path dir = tempDir();
+        try {
+            try (LSMEngine engine = LSMEngine.open(dir)) {
+                engine.put("a", "one".getBytes(StandardCharsets.UTF_8));
+                engine.flush();
+            }
+
+            try (LSMEngine reopened = LSMEngine.open(dir)) {
+                byte[] tableValue = reopened.get("a");
+                tableValue[0] = 'Y';
+
+                assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                        reopened.get("a"), "mutating SSTable get result must not change cache or store");
+            }
         } finally {
             deleteRecursively(dir);
         }

@@ -97,9 +97,9 @@ public final class LSMEngine implements KVStore {
             throw new IllegalArgumentException("key and value must be non-null");
         }
         byte[] storedValue = copyValue(value);
-        wal.append(key, copyValue(storedValue));
-        memtable.put(key, copyValue(storedValue));
-        cache.put(key, copyValue(storedValue));
+        wal.append(key, storedValue);
+        memtable.put(key, storedValue);
+        cache.put(key, storedValue);
         maybeFlush();
     }
 
@@ -135,9 +135,8 @@ public final class LSMEngine implements KVStore {
             SearchResult result = table.get(key);
             switch (result.kind()) {
                 case FOUND -> {
-                    byte[] value = copyValue(result.value());
-                    cache.put(key, copyValue(value));
-                    return copyValue(value);
+                    cache.put(key, result.value());
+                    return copyValue(result.value());
                 }
                 case TOMBSTONE -> {
                     return null; // Deleted in a newer table; stop searching.

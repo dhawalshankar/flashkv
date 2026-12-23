@@ -21,6 +21,7 @@ public final class EngineTest {
         callerMutatingGetValueDoesNotChangeStore();
         callerMutatingScanValueDoesNotChangeStore();
         reopenedTableGetReturnsDefensiveCopy();
+        reopenedMemtableGetReturnsDefensiveCopy();
         walRecoveryAfterReopen();
         flushedDataSurvivesReopen();
         deleteShadowsOlderSSTable();
@@ -81,8 +82,11 @@ public final class EngineTest {
             engine.put("a", value);
             value[0] = 'X';
 
+            List<Entry> scanned = engine.scan("a", "z");
+            assertEquals(1, scanned.size(), "scan returns one entry after put");
             assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
-                    engine.get("a"), "mutating put input must not change stored value");
+                    scanned.get(0).value(),
+                    "mutating put input must not change memtable value");
         } finally {
             deleteRecursively(dir);
         }
@@ -112,8 +116,11 @@ public final class EngineTest {
             assertEquals(1, firstScan.size(), "scan returns one entry");
             firstScan.get(0).value()[0] = 'Y';
 
+            List<Entry> secondScan = engine.scan("a", "z");
+            assertEquals(1, secondScan.size(), "second scan returns one entry");
             assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
-                    engine.get("a"), "mutating scan result must not change stored value");
+                    secondScan.get(0).value(),
+                    "mutating scan result must not change stored value");
         } finally {
             deleteRecursively(dir);
         }
@@ -133,6 +140,26 @@ public final class EngineTest {
 
                 assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
                         reopened.get("a"), "mutating SSTable get result must not change cache or store");
+            }
+        } finally {
+            deleteRecursively(dir);
+        }
+    }
+
+    private static void reopenedMemtableGetReturnsDefensiveCopy() throws IOException {
+        Path dir = tempDir();
+        try {
+            LSMEngine engine = LSMEngine.open(dir);
+            engine.put("a", "one".getBytes(StandardCharsets.UTF_8));
+            engine.closeAbruptly();
+
+            try (LSMEngine reopened = LSMEngine.open(dir)) {
+                byte[] memtableValue = reopened.get("a");
+                memtableValue[0] = 'Y';
+
+                assertArrayEquals("one".getBytes(StandardCharsets.UTF_8),
+                        reopened.get("a"),
+                        "mutating WAL-recovered memtable get result must not change store");
             }
         } finally {
             deleteRecursively(dir);
